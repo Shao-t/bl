@@ -152,17 +152,30 @@ function addWear(mat) {
         float fine = vn(vWP*5.0);
         float grime = smoothstep(.38, .8, streak*.8 + blot*.4) * (1.0 - .5*smoothstep(0., 150., vWP.y));
         float fade = smoothstep(.55, .9, blot);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.38,.34,.30), grime*.85);
-        diffuseColor.rgb *= .94 + .12*fine;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) + .03, fade*.28);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.38,.34,.30), grime*.425);
+        diffuseColor.rgb *= .97 + .06*fine;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) + .03, fade*.14);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + grime*.35 + (fine-.5)*.3 + fade*.15, .25, 1.);`);
+        roughnessFactor = clamp(roughnessFactor + grime*.175 + (fine-.5)*.15 + fade*.075, .25, 1.);`);
   };
   mat.needsUpdate = true;
 }
 
 // ---------------------------------------------------------------- model
 let tower = null;
+// 夜景塔身發光：材質名稱 → [顏色, 強度]
+const NIGHT_GLOW = { TT_InternationalOrange: [0xff5a14, 0.9], TT_White: [0xffb45a, 0.7] };
+// NightLights 是 180 個合併的小方塊（每個 24 頂點），各自以中心放大
+function growLights(geo, s) {
+  const p = geo.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 24) {
+    c.set(0, 0, 0);
+    for (let j = i; j < i + 24; j++) c.add(v.fromBufferAttribute(p, j));
+    c.divideScalar(24);
+    for (let j = i; j < i + 24; j++) { v.fromBufferAttribute(p, j).sub(c).multiplyScalar(s).add(c); p.setXYZ(j, v.x, v.y, v.z); }
+  }
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+}
 const groups = {};
 const info = document.getElementById('info');
 const SRC_LABEL = { documented: '有依據', estimated: '估算' };
@@ -222,6 +235,7 @@ function loadModel(m) {
     tower.traverse((o) => {
       if (o.name && o.name.startsWith('G_')) groups[o.name] = o;
       if (o.isMesh) { o.castShadow = o.receiveShadow = true; [].concat(o.material).forEach(addWear); }
+      if (o.isMesh && o.name === 'NightLights') growLights(o.geometry, 2.5);
     });
     scene.add(tower);
     setNight(state.night);
@@ -246,7 +260,8 @@ function setNight(on) {
   sun.intensity = on ? 0.15 : 1.8;
   ground.material.color.set(on ? 0x1d2a22 : 0x94a07c);
   sky.visible = !on;
-  if (tower) tower.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => { m.envMapIntensity = on ? 0.06 : 0.4; }); });
+  if (tower) tower.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => { m.envMapIntensity = on ? 0.06 : 0.4;
+      const g = NIGHT_GLOW[m.name]; if (g) { m.emissive.set(g[0]); m.emissiveIntensity = on ? g[1] : 0; } }); });
   if (groups.G_NightLights) groups.G_NightLights.visible = on;
 }
 function setBtn(name, on) {
