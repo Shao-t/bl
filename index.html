@@ -225,6 +225,39 @@ function buildViews(m) {
   flyTo(VIEWS[Object.keys(VIEWS)[0]], true);
 }
 
+// 依實景照片估算：頂部展望台橘色圓蓋、天線盤、天線尖端白色段
+function addTopDetails(root) {
+  const mats = {};
+  root.traverse((o) => { if (o.isMesh) mats[o.material.name] = o.material; });
+  if (!root.getObjectByName('TopDeck_Body')) return;
+  const add = (geo, mat, x, y, z) => {
+    if (mats[mat].vertexColors)   // 塔身材質用頂點顏色，缺了會變黑
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(1), 3));
+    const mesh = new THREE.Mesh(geo, mats[mat]);
+    mesh.position.set(x, y, z); mesh.castShadow = true;
+    mesh.userData.tt_source = '估算（依實景照片）';
+    root.add(mesh); return mesh;
+  };
+  add(new THREE.CylinderGeometry(7.4, 8.2, 4, 24), 'TT_InternationalOrange', 0, 268, 0);   // 圓蓋
+  add(new THREE.CylinderGeometry(1.7, 1.7, 12, 12), 'TT_White', 0, 315, 0);                // 尖端白段
+  const dish = new THREE.CylinderGeometry(1.4, 1.4, .6, 12).rotateX(Math.PI / 2);
+  for (const [y, r, n, off] of [[240, 8.6, 10, 0], [246.5, 9, 8, .4]])                      // 天線盤
+    for (let i = 0; i < n; i++) {
+      const a = off + i * 2 * Math.PI / n;
+      add(dish, 'TT_White', r * Math.sin(a), y, r * Math.cos(a)).rotation.y = a;
+    }
+}
+
+// FootTown 改深棕色（依實景照片）
+const FOOTTOWN_TINT = { TT_FootTownWall: 0x4a3a30, TT_Concrete_Slab: 0x5c4a3e, TT_Concrete: 0x3b332e, TT_Glass: 0x1c1512 };
+// 主展望台壓扁加寬（不含下方紅色支架），以樓層中央 y=149 為基準
+function flattenMainDeck(root) {
+  root.getObjectByName('G_MainDeck')?.children.forEach((o) => {
+    if (o.name === 'MainDeck_Support') return;
+    o.scale.set(1.08, 0.85, 1.08); o.position.y = 149 * (1 - 0.85);
+  });
+}
+
 function loadModel(m) {
   const ld = document.getElementById('loading');
   ld.style.opacity = 1; ld.textContent = '載入模型中…';
@@ -234,9 +267,14 @@ function loadModel(m) {
     tower = gltf.scene;
     tower.traverse((o) => {
       if (o.name && o.name.startsWith('G_')) groups[o.name] = o;
+      if (o.name.startsWith('FootTown') && o.material?.name in FOOTTOWN_TINT) {
+        o.material = o.material.clone(); o.material.userData = {}; o.material.color.set(FOOTTOWN_TINT[o.material.name]);
+      }
       if (o.isMesh) { o.castShadow = o.receiveShadow = true; [].concat(o.material).forEach(addWear); }
-      if (o.isMesh && o.name === 'NightLights') growLights(o.geometry, 2.5);
+      if (o.isMesh && o.name === 'NightLights') growLights(o.geometry, 1.5);
     });
+    addTopDetails(tower);
+    flattenMainDeck(tower);
     scene.add(tower);
     setNight(state.night);
     if (groups.G_Stairs) groups.G_Stairs.visible = state.stairs;
